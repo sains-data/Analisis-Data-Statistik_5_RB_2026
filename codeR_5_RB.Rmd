@@ -1,0 +1,125 @@
+### Rumusan Masalah
+
+Apakah terdapat perbedaan yang signifikan pada nilai akhir mata kuliah Analisis Data Statistik (ADS) di antara kelas RA, RB, dan RC?
+
+### Tujuan
+
+Mengetahui ada tidaknya perbedaan yang signifikan pada nilai akhir mata kuliah Analisis Data Statistik (ADS) di antara kelas RA, RB, dan RC.
+
+Statistika Deskriptif
+
+```{r}
+data_ads <- read.csv("Dataset Tugas Besar ADS - Nilai ADS perkelas.csv")
+colnames(data_ads) <- c("RA", "RB", "RC")
+
+data_long <- na.omit(stack(data_ads))
+colnames(data_long) <- c("Nilai", "Kelas")
+
+hitung_modus <- function(x) {
+  ux <- unique(x)
+  tab <- tabulate(match(x, ux))
+  paste(ux[tab == max(tab)], collapse = ", ")
+}
+
+stat_deskriptif <- data.frame(
+  Kelas   = c("RA", "RB", "RC"),
+  Median  = tapply(data_long$Nilai, data_long$Kelas, median),
+  Mean    = tapply(data_long$Nilai, data_long$Kelas, mean),
+  Varians = tapply(data_long$Nilai, data_long$Kelas, var),
+  Min     = tapply(data_long$Nilai, data_long$Kelas, min),
+  Max     = tapply(data_long$Nilai, data_long$Kelas, max),
+  Modus   = tapply(data_long$Nilai, data_long$Kelas, hitung_modus),
+  row.names = NULL
+)
+
+print(stat_deskriptif)
+```
+
+Visualiasi
+
+```{r}
+library(ggplot2)
+
+ggplot(data_long, aes(x = Nilai, fill = Kelas)) +
+  geom_histogram(aes(y = after_stat(density)), breaks = seq(0, 100, by = 5),
+                 color = "white", alpha = 0.7) +
+  geom_density(color = "darkred", linewidth = 1, fill = NA) +
+  scale_x_continuous(limits = c(0, 100), breaks = seq(0, 100, by = 20)) +
+  facet_wrap(~ Kelas) +
+  labs(title = "Histogram Nilai Akhir ADS per Kelas",
+       x = "Nilai Akhir (0 - 100)", y = "Density") +
+  theme_minimal() +
+  theme(aspect.ratio = 1)
+
+ggplot(data_long, aes(x = Kelas, y = Nilai, fill = Kelas)) +
+  geom_boxplot(alpha = 0.7, outlier.color = "red", outlier.shape = 16) +
+  labs(title = "Boxplot Sebaran Nilai Akhir ADS per Kelas",
+       x = "Kelas", y = "Nilai Akhir (0 - 100)") +
+  theme_minimal()
+```
+
+Uji Normalitas
+
+- $H_0$ : Data nilai akhir mahasiswa pada kelas berdistribusi normal.
+- $H_1$ : Data nilai akhir mahasiswa pada kelas tidak berdistribusi normal.
+- **Statistik Uji** : Statistik Shapiro-Wilk ($W$) dengan taraf signifikansi $\alpha = 0,05$.
+- **Kriteria Keputusan** : Tolak $H_0$ saat nilai $\text{p-value} < 0,05$ (atau $W_{\text{hitung}} < W_{\text{tabel}}$).
+
+```{r}
+uji_normalitas <- lapply(split(data_long$Nilai, data_long$Kelas), shapiro.test)
+
+hasil_shapiro <- data.frame(
+  Kelas      = names(uji_normalitas),
+  Statistik_W = sapply(uji_normalitas, function(x) round(x$statistic, 4)),
+  p_value    = sapply(uji_normalitas, function(x) x$p.value),
+  Keterangan = sapply(uji_normalitas, function(x) {
+    ifelse(x$p.value < 0.05, "Tolak H0 (Tidak Normal)", "Gagal Tolak H0 (Normal)")
+  }),
+  row.names = NULL
+)
+
+print(hasil_shapiro)
+```
+
+Uji Kruskal Wallis
+
+- $H_0$ : Tidak terdapat perbedaan yang signifikan pada median nilai akhir mata kuliah ADS di antara kelas RA, kelas RB, dan kelas RC.
+- $H_1$ : Terdapat paling sedikit satu kelas yang memiliki median nilai akhir mata kuliah ADS yang berbeda secara signifikan dibandingkan kelas lainnya.
+- **Kriteria Keputusan** : Tolak $H_0$ saat $H_{\text{hitung}} > \chi^2_{\text{tabel}}$ (atau $\text{p-value} < 0,05$).
+
+```{r}
+data_long$Peringkat <- rank(data_long$Nilai, ties.method = "average")
+
+n_sampel <- aggregate(Peringkat ~ Kelas, data = data_long, FUN = length)
+colnames(n_sampel)[2] <- "n"
+
+jumlah_peringkat <- aggregate(Peringkat ~ Kelas, data = data_long, FUN = sum)
+colnames(jumlah_peringkat)[2] <- "Jumlah_Peringkat"
+
+rata_rata_peringkat <- aggregate(Peringkat ~ Kelas, data = data_long, FUN = mean)
+colnames(rata_rata_peringkat)[2] <- "Rata_Rata_Peringkat"
+
+print(n_sampel)
+print(jumlah_peringkat)
+print(rata_rata_peringkat)
+
+N <- sum(n_sampel$n)
+R_i <- jumlah_peringkat$Jumlah_Peringkat
+n_i <- n_sampel$n
+
+H_hitung <- (12 / (N * (N + 1))) * sum((R_i^2) / n_i) - 3 * (N + 1)
+
+df <- nrow(n_sampel) - 1
+chi_kritis <- qchisq(0.95, df = df)
+p_value <- pchisq(H_hitung, df = df, lower.tail = FALSE)
+
+cat("H hitung                    :", H_hitung, "\n")
+cat("Tabel chisquare (alpha=0.05):", chi_kritis, "\n")
+cat("p-value                     :", p_value, "\n")
+```
+
+Karena nilai $H_{\text{hitung}}$ ($120,706$) $> \chi^2_{\text{tabel}}$ ($5,991465$), maka $H_0$ ditolak. Dengan $\alpha = 0,05$, terdapat cukup bukti statistik bahwa terdapat perbedaan yang signifikan pada nilai akhir mata kuliah ADS di antara minimal dua kelas (kelas RA, RB, dan RC).
+
+### Kesimpulan
+
+Terdapat perbedaan yang signifikan pada nilai akhir mata kuliah Analisis Data Statistik (ADS) di antara kelas RA, RB, dan RC berdasarkan uji Kruskal-Wallis, dengan kelas RA memperoleh capaian tertinggi. Berdasarkan uji Shapiro-Wilk serta visualisasi histogram dan boxplot, data ketiga kelas tidak berdistribusi normal; mayoritas nilai terkonsentrasi di rentang 60-66 (RA), 52-61 (RB), dan 52-57 (RC), disertai kemunculan beberapa nilai pencilan ekstrem.
